@@ -1,0 +1,13 @@
+# مظهر فاتح ثابت: بدونه تصير العناوين بيضاء على خلفية فاتحة في الهواتف المضبوطة على الوضع الداكن
+[theme]
+base = "light"
+primaryColor = "#2d5a8e"
+backgroundColor = "#f3f6fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1a2b45"
+borderColor = "#cfdae8"
+baseRadius = "10px"
+font = "Tajawal:https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap, sans-serif"
+
+[client]
+toolbarMode = "minimal"

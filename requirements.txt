@@ -1,0 +1,2 @@
+streamlit==1.69.0
+cryptography==51.0.1
