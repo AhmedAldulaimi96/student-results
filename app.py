@@ -2,7 +2,7 @@
 تطبيق Streamlit لعرض نتائج الطلاب.
 
 يقرأ data.json الذي ينشئه publish.py من ملفي الدرجات والأقساط. الملف مشفّر:
-سجل كل طالب لا يُفتح إلا بكوده، ودرجات من لم يسدد النسبة المطلوبة غير موجودة فيه أصلاً.
+سجل كل طالب لا يُفتح إلا بكوده، ودرجات من حُجبت نتيجته غير موجودة فيه أصلاً.
 
 الدخول بكتابة الكود، أو بالرابط المباشر على قصاصة الطالب:  <الموقع>/?c=<الكود>
 """
@@ -58,7 +58,7 @@ STYLE = """
     .total { white-space: nowrap; color: #1a365d; }
     .total b { font-size: 1.7rem; font-weight: 800; line-height: 1; }
     .total span { color: #5a6b82; font-size: 0.9rem; margin-right: 0.3rem; }
-    .parts { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0.8rem 0 0; border-top: 1px solid #e6ecf4; }
+    .parts { display: grid; grid-template-columns: repeat(2, 1fr); margin: 0.8rem 0 0; border-top: 1px solid #e6ecf4; }
     .parts > div { padding: 0.7rem 0.6rem 0; border-right: 1px solid #e6ecf4; }
     .parts > div:first-child { border-right: 0; padding-right: 0; }
     .parts dt { color: #5a6b82; font-size: 0.85rem; font-weight: 400; }
@@ -66,11 +66,6 @@ STYLE = """
     .parts dd span { color: #5a6b82; font-size: 0.82rem; font-weight: 400; }
     .pending ul { margin: 0.5rem 0 0; padding: 0 1.1rem 0 0; color: #3d4f68; }
     .pending li { margin: 0.15rem 0; font-size: 0.98rem; }
-
-    .final { background: #1a365d; border-color: #1a365d; color: #fff; display: flex;
-             justify-content: space-between; align-items: center; gap: 1rem; }
-    .final h2 { color: #fff; }
-    .final span { font-size: 1.1rem; font-weight: 700; }
 
     /* مقياس التسديد، يمتلئ من اليمين، والعلامة الداكنة عند النسبة المطلوبة */
     .blocked { border-right: 5px solid #c53030; }
@@ -158,32 +153,27 @@ def score(value, out_of):
 
 
 def show_subject(subject):
-    """بطاقة مادة. قبل إدخال النهائي يظهر المجموع من 50، وبعده الدرجة الكاملة من 100"""
-    work, mid, final = subject['work'], subject['mid'], subject['final']
-    if final is None:
-        total, out_of = sum(v for v in (work, mid) if isinstance(v, (int, float))), 50
-    else:
-        total, out_of = subject['total'], 100
+    """بطاقة مادة: التقييم التكويني والنصفي، ومجموعهما من 50 بعد إدخال الدرجتين"""
+    work, mid = subject['work'], subject['mid']
+    total = ''
+    if work is not None and mid is not None:
+        points = sum(v for v in (work, mid) if isinstance(v, (int, float)))
+        total = f'<div class="total"><b>{points:g}</b><span>من 50</span></div>'
     st.html(f"""
     <div class="card">
         <div class="subject-head">
             <h3>{escape(subject['name'])}</h3>
-            <div class="total"><b>{total:g}</b><span>من {out_of}</span></div>
+            {total}
         </div>
         <dl class="parts">
-            <div><dt>التكويني</dt><dd>{score(work, 40)}</dd></div>
+            <div><dt>التقييم التكويني</dt><dd>{score(work, 40)}</dd></div>
             <div><dt>النصفي</dt><dd>{score(mid, 10)}</dd></div>
-            <div><dt>النهائي</dt><dd>{score(final, 50)}</dd></div>
         </dl>
     </div>""")
 
 
 def show_results(student):
-    if student['result']:
-        average = f"<span>المعدل {student['average']:g}</span>" if student['average'] else ''
-        st.html(f'<div class="card final"><h2>النتيجة: {escape(student["result"])}</h2>{average}</div>')
-
-    entered = [s for s in student['subjects'] if any(s[k] is not None for k in ('work', 'mid', 'final'))]
+    entered = [s for s in student['subjects'] if s['work'] is not None or s['mid'] is not None]
     pending = [s['name'] for s in student['subjects'] if s not in entered]
     for subject in entered:
         show_subject(subject)
@@ -221,7 +211,9 @@ def show_unknown():
 
 def show_student(student):
     stage = student['stage'].removeprefix('المرحلة ')
-    paid = f'<p class="paid">✅ نسبة تسديد القسط {student["percent"]}</p>' if student['status'] == 'ok' else ''
+    paid = ''
+    if student['status'] == 'ok' and 'percent' in student:
+        paid = f'<p class="paid">✅ نسبة تسديد القسط {student["percent"]}</p>'
     st.html(f"""
     <div class="card">
         <h2>{escape(student['name'])}</h2>

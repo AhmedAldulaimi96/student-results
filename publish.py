@@ -4,6 +4,7 @@
 يقرأ من المجلد الذي يحوي هذا المستودع:
   - أحدث ملف  master*.xlsx              الدرجات، صفحة لكل مرحلة ودراسة
   - أحدث ملف  installment_status*.xlsx  الأقساط كما تُصدَّر من النظام المالي
+  - ملف  الاستثناءات.xlsx               من تظهر نتيجته مهما كانت نسبة تسديده
   - مجلد «أكواد الطلبة»                  كود كل طالب (تُولَّد أكواد الطلبة الجدد تلقائياً)
 
 ثم يكتب data.json مشفّراً ويرفعه إلى GitHub فيتحدّث الموقع.
@@ -26,6 +27,8 @@ from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from slips import direct_link, group_code, make_slips
 from vault import CODE_LENGTH, clean_code, seal
@@ -35,10 +38,12 @@ MIN_PERCENT = 25  # أقل نسبة تسديد لعرض النتيجة
 REPO = Path(__file__).resolve().parent
 BASE = REPO.parent
 CODES_DIR = BASE / 'أكواد الطلبة'
+EXCEPTIONS = BASE / 'الاستثناءات.xlsx'
 REPORT = BASE / 'تقرير آخر تحديث.txt'
 
 TERMS = {'ف1': 'الفصل الأول', 'ف2': 'الفصل الثاني'}
 CODE_HEADERS = ['ت', 'اسم الطالب', 'الدراسة', 'الكود', 'الرابط المباشر', 'اسمه في ملف المدفوعات (إن اختلف)']
+EXCEPTION_HEADERS = ['اسم الطالب', 'سبب الاستثناء']
 
 
 # ===================== الأسماء =====================
@@ -83,8 +88,8 @@ def read_payments(path):
 
 def read_grades(path):
     """
-    صفحات «المرحلة ... - ف1 - صباحي»: الصف 1 أسماء المواد، والصف 3 عناوين الأعمدة،
-    ولكل مادة أربعة أعمدة متتالية: 40% ثم 10% ثم 50% ثم 100%، ثم النتيجة والمعدل.
+    صفحات «المرحلة ... - ف1 - صباحي»: الصف 1 أسماء المواد، والصف 3 عناوين الأعمدة.
+    يُقرأ لكل مادة التقييم التكويني (40%) والنصفي (10%) فقط، فلا يصل النهائي ولا النتيجة إلى الموقع.
     """
     students = []
     for ws in load_workbook(path, data_only=True).worksheets:
@@ -100,9 +105,8 @@ def read_grades(path):
 
         subjects = [(str(rows[0][c]).strip(), c) for c, h in enumerate(heads) if '40%' in h]
         for subject, c in subjects:
-            if not all(p in h for p, h in zip(('40%', '10%', '50%', '100%'), heads[c:c + 4])):
-                sys.exit(f'❌ أعمدة مادة «{subject}» في صفحة «{ws.title}» ليست بالترتيب المتوقع')
-        result, average = columns(heads, ['النتيجة', 'المعدل'], ws.title)
+            if '10%' not in ''.join(heads[c + 1:c + 2]):
+                sys.exit(f'❌ عمود النصفي (10%) لا يلي عمود التكويني (40%) في مادة «{subject}»، صفحة «{ws.title}»')
 
         for row in rows[3:]:
             if row[0] is None or not row[1]:
@@ -110,11 +114,20 @@ def read_grades(path):
             students.append({
                 'name': str(row[1]).strip(), 'stage': stage, 'study': study,
                 'term': TERMS.get(term, term),
-                'subjects': [dict(zip(('name', 'work', 'mid', 'final', 'total'),
-                                      [subject, *row[c:c + 4]])) for subject, c in subjects],
-                'result': row[result], 'average': row[average],
+                'subjects': [{'name': subject, 'work': row[c], 'mid': row[c + 1]} for subject, c in subjects],
             })
     return students
+
+
+def dress(ws, widths):
+    """مظهر موحّد للملفات التي تنشئها الأداة: من اليمين إلى اليسار، وصف عناوين ملوّن ثابت"""
+    ws.sheet_view.rightToLeft = True
+    ws.freeze_panes = 'A2'
+    for cell in ws[1]:
+        cell.font, cell.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1A365D')
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    for letter, width in zip('ABCDEF', widths):
+        ws.column_dimensions[letter].width = width
 
 
 # ===================== الأكواد =====================
@@ -170,7 +183,6 @@ def write_codes(path, members, extra):
     wb = Workbook()
     ws = wb.active
     ws.title = 'الأكواد'
-    ws.sheet_view.rightToLeft = True
     ws.append(CODE_HEADERS)
     rows = [(s['name'], s['study'], s['code'], s['alias']) for s in members]
     rows += [(name, None, code, alias) for name, code, alias in extra]
@@ -182,17 +194,10 @@ def write_codes(path, members, extra):
         for cell in row:
             cell.border = Border(top=thin, bottom=thin, left=thin, right=thin)
             cell.alignment = Alignment(horizontal='right' if cell.column in (2, 6) else 'center')
-    for cell in ws[1]:
-        cell.font, cell.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1A365D')
     for cell in ws['D'][1:]:
         cell.font = Font(name='Consolas', size=12, bold=True)
-    for letter, width in zip('ABCDEF', (6, 38, 12, 20, 56, 36)):
-        ws.column_dimensions[letter].width = width
-    ws.freeze_panes = 'A2'
-    try:
-        wb.save(path)
-    except PermissionError:
-        sys.exit(f'❌ أغلق الملف في Excel ثم أعد المحاولة: {path.name}')
+    dress(ws, (6, 38, 12, 20, 56, 36))
+    wb.save(path)
 
 
 # ===================== مطابقة الأقساط =====================
@@ -231,17 +236,95 @@ def match_payments(students, payments):
     return loose
 
 
+# ===================== الاستثناءات =====================
+def new_exceptions_file():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'الاستثناءات'
+    ws.append(EXCEPTION_HEADERS)
+    dress(ws, (40, 40, 3, 64))
+    # التعليمات في صف العناوين الثابت، فتبقى ظاهرة ولا تُحذف مع سطر طالب
+    ws['D1'] = ('1. اختر اسم الطالب من القائمة، أو اكتبه كما في ملف الدرجات.\n'
+                '2. اختر السبب أو اكتب غيره. السبب لك فقط ولا يظهر في الموقع.\n'
+                '3. احفظ الملف وأغلقه، ثم انقر مرتين على «تحديث الموقع.bat».\n'
+                'لإلغاء الاستثناء امسح اسم الطالب ثم حدّث الموقع.')
+    ws['D1'].alignment = Alignment(horizontal='right', vertical='center', wrap_text=True, readingOrder=2)
+    ws.row_dimensions[1].height = 68
+
+    # اسم معرّف للقائمة بدل الإشارة إلى صفحتها، لأن openpyxl لا يحفظ القوائم التي تشير إلى صفحة أخرى
+    names = DataValidation(type='list', formula1='students', showErrorMessage=True, errorStyle='warning',
+                           errorTitle='اسم غير معروف', error='هذا الاسم غير موجود في ملف الدرجات.')
+    reasons = DataValidation(type='list', formula1='"إعفاء تام من القسط,عرض النتيجة بغض النظر عن القسط"',
+                             showErrorMessage=False)
+    names.add('A2:A500')
+    reasons.add('B2:B500')
+    ws.add_data_validation(names)
+    ws.add_data_validation(reasons)
+    return wb
+
+
+def read_exceptions(students):
+    """
+    أسطر ملف الاستثناءات: [(الاسم، السبب)]. يُنشأ الملف إن لم يكن موجوداً،
+    وتتجدد فيه القائمة المنسدلة كلما تغيّرت الأسماء في ملف الدرجات.
+    """
+    if EXCEPTIONS.exists():
+        EXCEPTIONS.open('r+b').close()  # يفشل إن كان مفتوحاً في Excel، فقد تكون فيه أسماء لم تُحفظ بعد
+        wb = load_workbook(EXCEPTIONS)
+    else:
+        wb = new_exceptions_file()
+
+    names, listed = sorted((s['name'] for s in students), key=name_key), 'الطلبة'
+    if listed not in wb.sheetnames or [c.value for c in wb[listed]['A']] != names:
+        if listed in wb.sheetnames:
+            del wb[listed]
+        ws = wb.create_sheet(listed)
+        ws.sheet_state = 'hidden'
+        for name in names:
+            ws.append([name])
+        wb.defined_names['students'] = DefinedName('students', attr_text=f"'{listed}'!$A$1:$A${len(names)}")
+        wb.save(EXCEPTIONS)
+
+    rows = wb.worksheets[0].iter_rows(values_only=True)
+    name, reason = columns(next(rows), EXCEPTION_HEADERS, EXCEPTIONS.name)
+    return [(str(r[name]).strip(), str(r[reason] or 'بلا سبب مكتوب').strip()) for r in rows if str(r[name] or '').strip()]
+
+
+def apply_exceptions(students, entries):
+    """يضع سبب الاستثناء على كل طالب مذكور في الملف. يعيد الأسماء التي لم تُطبَّق مع توضيح"""
+    known = []  # اسم الطالب كما في الدرجات، وكما في الأقساط
+    for s in students:
+        s['exception'] = None
+        known += [(name_words(n), s) for n in {s['name'], (s['payment'] or s)['name']}]
+
+    skipped = []
+    for name, reason in entries:
+        words = name_words(name)
+        found = ([s for w, s in known if ''.join(w) == ''.join(words)]
+                 or [s for w, s in known if len(words) >= 3 and w[:len(words)] == words])
+        if len({s['code'] for s in found}) == 1:
+            found[0]['exception'] = reason
+        elif found:
+            skipped.append(f'{name}   يطابق أكثر من طالب، اكتب الاسم كاملاً')
+        else:
+            close = get_close_matches(''.join(words), [''.join(w) for w, _ in known], 1, 0.7)
+            hint = [s['name'] for w, s in known if ''.join(w) in close][:1]
+            skipped.append(name + (f'   أقرب اسم: {hint[0]}' if hint else ''))
+    return skipped
+
+
 # ===================== البناء والرفع =====================
 def record_for(s):
-    """ما يصل إلى الموقع عن الطالب. درجات غير المسدد لا تدخل السجل أصلاً."""
+    """ما يصل إلى الموقع عن الطالب. درجات المحجوب لا تدخل السجل أصلاً، ولا يدخله ما يدل على الاستثناء."""
     record = {k: s[k] for k in ('name', 'stage', 'study', 'term')}
     p = s['payment']
-    if p is None:
-        return record | {'status': 'unknown'}
-    record |= {k: p[k] for k in ('total', 'paid', 'percent')}
-    if p['paid'] * 100 < p['total'] * MIN_PERCENT:
-        return record | {'status': 'low'}
-    return record | {'status': 'ok'} | {k: s[k] for k in ('subjects', 'result', 'average')}
+    if p and p['paid'] * 100 >= p['total'] * MIN_PERCENT:
+        return record | {'status': 'ok', 'percent': p['percent'], 'subjects': s['subjects']}
+    if s['exception']:
+        return record | {'status': 'ok', 'subjects': s['subjects']}
+    if p:
+        return record | {'status': 'low'} | {k: p[k] for k in ('total', 'paid', 'percent')}
+    return record | {'status': 'unknown'}
 
 
 def build(students, payments_file):
@@ -262,7 +345,7 @@ def build(students, payments_file):
     (REPO / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding='utf-8')
 
 
-def report(students, new, orphans, loose, files):
+def report(students, new, orphans, loose, skipped, files):
     status = lambda s: record_for(s)['status']
     lines = [f'تقرير تحديث الموقع - {datetime.now():%Y-%m-%d %H:%M}', '',
              *(f'الملف المستخدم: {f.name}' for f in files), '']
@@ -275,9 +358,12 @@ def report(students, new, orphans, loose, files):
         if items:
             lines.extend(['', title, *(f'  - {i}' for i in items)])
 
+    section('⚠️ أسماء في ملف الاستثناءات لم تُطبَّق، صحّحها ثم أعد التحديث:', skipped)
+    section('مستثنون من شرط القسط (تظهر نتائجهم):',
+            [f'{s["name"]} ({s["stage"]}): {s["exception"]}' for s in students if s['exception']])
     section('غير موجودين في ملف الأقساط (لن تظهر نتائجهم):',
             [f'{s["name"]} ({s["stage"]})' + (f'   أقرب اسم: {s["closest"]}' if s.get('closest') else '')
-             for s in students if s['payment'] is None])
+             for s in students if status(s) == 'unknown'])
     section('طوبقوا على الاسم الثلاثي رغم اختلاف ما بعده، للتأكد منهم:',
             [f'{a}  =  {b} ({stage})' for a, b, stage in loose])
     section('أكواد جديدة وُلّدت في هذا التحديث:',
@@ -303,10 +389,12 @@ def main():
     grades_file = newest('master*.xlsx', key=lambda f: f.stat().st_mtime)
     payments_file = newest('installment_status*.xlsx', key=lambda f: f.name)  # التاريخ في الاسم
     students = read_grades(grades_file)
+    exceptions = read_exceptions(students)
     new, orphans = assign_codes(students)
     loose = match_payments(students, read_payments(payments_file))
+    skipped = apply_exceptions(students, exceptions)
     build(students, payments_file)
-    report(students, new, orphans, loose, (grades_file, payments_file))
+    report(students, new, orphans, loose, skipped, (grades_file, payments_file))
 
     if push:
         git('add', 'data.json')
@@ -322,3 +410,5 @@ if __name__ == '__main__':
         main()
     except subprocess.CalledProcessError:
         sys.exit('❌ تعذّر الرفع إلى GitHub. تحقق من الإنترنت ثم أعد المحاولة.')
+    except PermissionError as error:
+        sys.exit(f'❌ احفظ الملف وأغلقه في Excel ثم أعد المحاولة: {Path(error.filename).name}')
