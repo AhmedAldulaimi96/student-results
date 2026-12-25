@@ -61,7 +61,7 @@ def make_slips(students, path):
             pages += f'<div class="page">{"".join(map(slip, group[i:i + PER_PAGE]))}</div>'
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         page, pdf = Path(tmp, 'slips.html'), Path(tmp, 'slips.pdf')
-        page.write_text(f'<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>{STYLE}</style>{pages}',
+        page.write_text(f'<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>{path.stem}</title><style>{STYLE}</style>{pages}',
                         encoding='utf-8')
         subprocess.run([EDGE, '--headless=new', '--disable-gpu', '--no-first-run', '--no-pdf-header-footer',
                         f'--user-data-dir={tmp}/profile', f'--print-to-pdf={pdf}', page.as_uri()],

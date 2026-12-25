@@ -160,10 +160,11 @@ def assign_codes(students):
             while s['code'] in used:
                 s['code'] = new_code()
             used.add(s['code'])
+        codes_file, slips_file = CODES_DIR / f'أكواد {stage} - سري.xlsx', CODES_DIR / f'قصاصات {stage}.pdf'
         if without:
-            write_codes(CODES_DIR / f'أكواد {stage} - سري.xlsx', members, known.values())
-        slips_file = CODES_DIR / f'قصاصات {stage}.pdf'
-        if without or not slips_file.exists():
+            write_codes(codes_file, members, known.values())
+        # القصاصات أقدم من ملف الأكواد: تغيّر كود، أو تعذّر حفظها في المرة السابقة لأنها كانت مفتوحة
+        if not slips_file.exists() or slips_file.stat().st_mtime < codes_file.stat().st_mtime:
             make_slips(members, slips_file)
         new += without
         orphans += [(stage, name) for name, _, _ in known.values()]
@@ -412,4 +413,4 @@ if __name__ == '__main__':
     except subprocess.CalledProcessError:
         sys.exit('❌ تعذّر الرفع إلى GitHub. تحقق من الإنترنت ثم أعد المحاولة.')
     except PermissionError as error:
-        sys.exit(f'❌ احفظ الملف وأغلقه في Excel ثم أعد المحاولة: {Path(error.filename).name}')
+        sys.exit(f'❌ الملف مفتوح في برنامج آخر، احفظه وأغلقه ثم أعد المحاولة: {Path(error.filename).name}')
