@@ -80,7 +80,6 @@ STYLE = """
     .notice { border-radius: 10px; padding: 0.8rem 1rem; background: #fdecec; color: #8f1d1d; font-weight: 500; }
     .foot { text-align: center; color: #5a6b82; font-size: 0.88rem; line-height: 1.9;
             border-top: 1px solid #dbe4ef; margin-top: 1rem; padding-top: 0.9rem; }
-    .foot b { color: #2d5a8e; }
 </style>
 """
 
@@ -105,8 +104,7 @@ def show_footer():
     st.html(f"""
     <div class="foot">
         آخر تحديث للبيانات: {DATA['updated']}<br>
-        لأي استفسار يرجى مراجعة الشعبة المالية أو إدارة القسم<br>
-        <b>تمت برمجة الموقع من قبل م. م. احمد هاشم</b>
+        لأي استفسار يرجى مراجعة الشعبة المالية أو إدارة القسم
     </div>""")
 
 
