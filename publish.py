@@ -42,7 +42,8 @@ EXCEPTIONS = BASE / 'الاستثناءات.xlsx'
 REPORT = BASE / 'تقرير آخر تحديث.txt'
 
 TERMS = {'ف1': 'الفصل الأول', 'ف2': 'الفصل الثاني'}
-CODE_HEADERS = ['ت', 'اسم الطالب', 'الدراسة', 'الكود', 'الرابط المباشر', 'اسمه في ملف المدفوعات (إن اختلف)']
+CODE_HEADERS = ['ت', 'اسم الطالب', 'الدراسة', 'الكود', 'الرابط المباشر', 'اسمه في ملف المدفوعات (إن اختلف)',
+                'قصاصة في ملف منفصل (اسم الملف)']
 EXCEPTION_HEADERS = ['اسم الطالب', 'سبب الاستثناء']
 
 
@@ -126,11 +127,17 @@ def dress(ws, widths):
     for cell in ws[1]:
         cell.font, cell.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1A365D')
         cell.alignment = Alignment(horizontal='center', vertical='center')
-    for letter, width in zip('ABCDEF', widths):
+    for letter, width in zip('ABCDEFG', widths):
         ws.column_dimensions[letter].width = width
 
 
 # ===================== الأكواد =====================
+def slips_path(stage, apart):
+    """ملف قصاصات المرحلة، أو الملف المنفصل المكتوب أمام الطالب في ملف الأكواد"""
+    apart = re.sub(r'[\\/:*?"<>|]', ' ', str(apart or '')).strip()
+    return CODES_DIR / (f'قصاصات {apart} - {stage}.pdf' if apart else f'قصاصات {stage}.pdf')
+
+
 def assign_codes(students):
     """يضيف لكل طالب كوده، ويولّد كوداً لمن ليس له كود. يعيد (الجدد، أكواد بلا طالب)"""
     CODES_DIR.mkdir(exist_ok=True)
@@ -143,31 +150,39 @@ def assign_codes(students):
         path = CODES_DIR / f'أكواد {stage} - سري.xlsx'
         saved[stage] = {}
         if path.exists():
-            rows = load_workbook(path).active.iter_rows(values_only=True)
-            name, code, alias = columns(next(rows), [CODE_HEADERS[i] for i in (1, 3, 5)], path.name)
+            header, *rows = load_workbook(path).active.iter_rows(values_only=True)
+            name, code, alias = columns(header, [CODE_HEADERS[i] for i in (1, 3, 5)], path.name)
+            apart = header.index(CODE_HEADERS[6]) if CODE_HEADERS[6] in header else None  # عمود اختياري
             for r in rows:
                 if r[name]:
-                    saved[stage][name_key(r[name])] = (r[name], clean_code(r[code] or ''), r[alias])
+                    saved[stage][name_key(r[name])] = (r[name], clean_code(r[code] or ''), r[alias],
+                                                         r[apart] if apart else None)
                     used.add(clean_code(r[code] or ''))
 
     for stage, members in stages.items():
         known = saved[stage]
         for s in members:
-            _, s['code'], s['alias'] = known.pop(name_key(s['name']), (None, '', None))
+            _, s['code'], s['alias'], s['apart'] = known.pop(name_key(s['name']), (None, '', None, None))
         without = [s for s in members if len(s['code']) != CODE_LENGTH]
         for s in without:
             s['code'] = new_code()
             while s['code'] in used:
                 s['code'] = new_code()
             used.add(s['code'])
-        codes_file, slips_file = CODES_DIR / f'أكواد {stage} - سري.xlsx', CODES_DIR / f'قصاصات {stage}.pdf'
+
+        codes_file, files = CODES_DIR / f'أكواد {stage} - سري.xlsx', defaultdict(list)
+        for s in members:
+            files[slips_path(stage, s['apart'])].append(s)
+        # الأكواد الجديدة تُحفظ بعد قصاصاتها، فإن كان أحد الملفات مفتوحاً لم يُحفظ شيء وتُعاد كلها في المحاولة التالية
+        if without and codes_file.exists():
+            codes_file.open('r+b').close()
+        for path, group in files.items():
+            if not path.exists() or any(s in without for s in group):
+                make_slips(group, path)
         if without:
             write_codes(codes_file, members, known.values())
-        # القصاصات أقدم من ملف الأكواد: تغيّر كود، أو تعذّر حفظها في المرة السابقة لأنها كانت مفتوحة
-        if not slips_file.exists() or slips_file.stat().st_mtime < codes_file.stat().st_mtime:
-            make_slips(members, slips_file)
         new += without
-        orphans += [(stage, name) for name, _, _ in known.values()]
+        orphans += [(stage, name) for name, *_ in known.values()]
 
     repeated = [code for code, n in Counter(s['code'] for s in students).items() if n > 1]
     if repeated:
@@ -185,20 +200,20 @@ def write_codes(path, members, extra):
     ws = wb.active
     ws.title = 'الأكواد'
     ws.append(CODE_HEADERS)
-    rows = [(s['name'], s['study'], s['code'], s['alias']) for s in members]
-    rows += [(name, None, code, alias) for name, code, alias in extra]
-    for i, (name, study, code, alias) in enumerate(rows, 1):
-        ws.append([i, name, study, code, direct_link(code), alias])
+    rows = [(s['name'], s['study'], s['code'], s['alias'], s['apart']) for s in members]
+    rows += [(name, None, code, alias, apart) for name, code, alias, apart in extra]
+    for i, (name, study, code, alias, apart) in enumerate(rows, 1):
+        ws.append([i, name, study, code, direct_link(code), alias, apart])
 
     thin = Side(style='thin', color='BFC7D5')
     for row in ws.iter_rows():
         for cell in row:
             cell.border = Border(top=thin, bottom=thin, left=thin, right=thin)
-            cell.alignment = Alignment(horizontal='right' if cell.column in (2, 6) else 'center')
+            cell.alignment = Alignment(horizontal='right' if cell.column in (2, 6, 7) else 'center')
     for cell in ws['D'][1:]:
         cell.font = Font(name='Consolas', size=12, bold=True)
         cell.number_format = '@'  # نص، كي لا يحوّله Excel إلى رقم مختصر
-    dress(ws, (6, 38, 12, 20, 56, 36))
+    dress(ws, (6, 38, 12, 20, 56, 36, 32))
     wb.save(path)
 
 

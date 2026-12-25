@@ -53,9 +53,9 @@ def slip(student):
 
 
 def make_slips(students, path):
-    """يكتب ملف PDF لطلبة مرحلة واحدة، وكل دراسة تبدأ بصفحة جديدة"""
+    """يكتب ملف PDF لطلبة مرحلة واحدة، وكل دراسة تبدأ بصفحة جديدة ما لم تتسع صفحة واحدة للجميع"""
     pages = ''
-    for _, group in groupby(students, key=lambda s: s['study']):
+    for _, group in groupby(students, key=lambda s: len(students) > PER_PAGE and s['study']):
         group = list(group)
         for i in range(0, len(group), PER_PAGE):
             pages += f'<div class="page">{"".join(map(slip, group[i:i + PER_PAGE]))}</div>'
