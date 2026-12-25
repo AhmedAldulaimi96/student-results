@@ -30,7 +30,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from slips import direct_link, group_code, make_slips
+from slips import direct_link, make_slips
 from vault import CODE_LENGTH, clean_code, seal
 
 MIN_PERCENT = 25  # أقل نسبة تسديد لعرض النتيجة
@@ -187,7 +187,7 @@ def write_codes(path, members, extra):
     rows = [(s['name'], s['study'], s['code'], s['alias']) for s in members]
     rows += [(name, None, code, alias) for name, code, alias in extra]
     for i, (name, study, code, alias) in enumerate(rows, 1):
-        ws.append([i, name, study, group_code(code), direct_link(code), alias])
+        ws.append([i, name, study, code, direct_link(code), alias])
 
     thin = Side(style='thin', color='BFC7D5')
     for row in ws.iter_rows():
@@ -196,6 +196,7 @@ def write_codes(path, members, extra):
             cell.alignment = Alignment(horizontal='right' if cell.column in (2, 6) else 'center')
     for cell in ws['D'][1:]:
         cell.font = Font(name='Consolas', size=12, bold=True)
+        cell.number_format = '@'  # نص، كي لا يحوّله Excel إلى رقم مختصر
     dress(ws, (6, 38, 12, 20, 56, 36))
     wb.save(path)
 

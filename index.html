@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex, nofollow">
+<title>نظام عرض نتائج الطلاب</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%93%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&amp;display=swap" media="print" onload="this.media='all'">
+<!--
+  صفحة النتائج للهواتف كلها، تُنشر عبر GitHub Pages من هذا المستودع.
+  تقرأ data.json نفسه الذي يقرؤه app.py، وتفتح سجل الطالب على هاتفه بكوده كما في vault.py،
+  فأي تغيير في طريقة التشفير هناك يجب أن يتبعه تغيير مماثل هنا.
+  الكود مكتوب عمداً بصيغة قديمة (ES5) ودون دوال التشفير المدمجة في المتصفح، كي يعمل على الهواتف القديمة.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #f3f6fb; color: #1a2b45; font-size: 16px; line-height: 1.6;
+         font-family: Tajawal, "Segoe UI", Tahoma, "Geeza Pro", Arial, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 1rem 1rem 3rem; }
+
+  .hero { background: #1a365d; background: linear-gradient(135deg, #1a365d, #2d5a8e); color: #fff;
+          border-radius: 14px; padding: 1.1rem 1rem; text-align: center; }
+  .hero h1 { font-size: 1.45rem; font-weight: 800; line-height: 1.4; margin: 0 0 .25rem; }
+  .hero p { margin: 0; font-size: .98rem; opacity: .92; }
+
+  .card { background: #fff; border: 1px solid #dbe4ef; border-radius: 12px; padding: 1rem; margin-top: 1rem; }
+  .card h2 { font-size: 1.25rem; font-weight: 800; line-height: 1.5; margin: 0; }
+  .card h3 { font-size: 1.05rem; font-weight: 700; line-height: 1.5; margin: 0; }
+  .muted { color: #5a6b82; font-size: .95rem; margin: .1rem 0 0; }
+  .paid { color: #1e6b37; font-weight: 700; font-size: .95rem; margin: .5rem 0 0; }
+
+  /* الكود أرقام، تُكتب من اليسار إلى اليمين */
+  .code { display: block; width: 100%; margin: .9rem 0; padding: .75rem; font: inherit; font-size: 1.35rem;
+          font-weight: 700; letter-spacing: .04em; text-align: center; direction: ltr; color: #1a2b45;
+          background: #fff; border: 1px solid #cfdae8; border-radius: 10px; -webkit-appearance: none; appearance: none; }
+  .code:focus { outline: none; border-color: #2d5a8e; box-shadow: 0 0 0 3px rgba(45, 90, 142, .2); }
+  .code::-webkit-input-placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: #8a99ad; }
+  .code::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: #8a99ad; }
+  button { display: block; width: 100%; min-height: 3rem; font: inherit; border-radius: 10px; cursor: pointer;
+           -webkit-appearance: none; appearance: none; }
+  .primary { background: #2d5a8e; color: #fff; border: 1px solid #2d5a8e; font-size: 1.1rem; font-weight: 700; }
+  .secondary { background: #fff; color: #1a2b45; border: 1px solid #cfdae8; font-size: 1rem; margin-top: 1rem; }
+  .notice { border-radius: 10px; padding: .8rem 1rem; background: #fdecec; color: #8f1d1d; font-weight: 500; margin-top: 1rem; }
+
+  .wait { color: #3d4f68; }
+  .spinner { display: inline-block; width: 1.1rem; height: 1.1rem; margin-left: .5rem; vertical-align: -.2rem;
+             border: 3px solid #cfdae8; border-top-color: #2d5a8e; border-radius: 50%;
+             -webkit-animation: spin .8s linear infinite; animation: spin .8s linear infinite; }
+  @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* بطاقة المادة: الاسم والمجموع في الأعلى، وتفصيل الدرجة تحتهما */
+  .subject-head { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-pack: justify;
+                  -webkit-justify-content: space-between; justify-content: space-between;
+                  -webkit-box-align: center; -webkit-align-items: center; align-items: center; }
+  .subject-head h3 { margin-left: 1rem; }
+  .total { white-space: nowrap; color: #1a365d; }
+  .total b { font-size: 1.7rem; font-weight: 800; line-height: 1; }
+  .total span { color: #5a6b82; font-size: .9rem; margin-right: .3rem; }
+  .parts { display: -webkit-box; display: -webkit-flex; display: flex; margin: .8rem 0 0; padding: 0; border-top: 1px solid #e6ecf4; }
+  .parts > div { width: 50%; padding: .7rem .6rem 0; border-right: 1px solid #e6ecf4; }
+  .parts > div:first-child { border-right: 0; padding-right: 0; }
+  .parts dt { color: #5a6b82; font-size: .85rem; }
+  .parts dd { margin: 0; font-size: 1.1rem; font-weight: 700; }
+  .parts dd span { color: #5a6b82; font-size: .82rem; font-weight: 400; }
+  .pending ul { margin: .5rem 0 0; padding: 0 1.1rem 0 0; color: #3d4f68; }
+  .pending li { margin: .15rem 0; font-size: .98rem; }
+
+  /* مقياس التسديد، يمتلئ من اليمين، والعلامة الداكنة عند النسبة المطلوبة */
+  .blocked { border-right: 5px solid #c53030; }
+  .meter { position: relative; height: 12px; border-radius: 6px; background: #f6dada; margin: .9rem 0 .35rem; }
+  .meter i { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 6px; background: #c53030; }
+  .meter b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-right: -1px; border-radius: 2px; background: #1a2b45; }
+  .amounts { margin: .8rem 0 0; padding: 0; }
+  .amounts div { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-pack: justify;
+                 -webkit-justify-content: space-between; justify-content: space-between;
+                 padding: .45rem 0; border-top: 1px solid #e6ecf4; }
+  .amounts dt { color: #3d4f68; }
+  .amounts dd { margin: 0 1rem 0 0; font-weight: 700; white-space: nowrap; }
+
+  .foot { text-align: center; color: #5a6b82; font-size: .88rem; line-height: 1.9;
+          border-top: 1px solid #dbe4ef; margin-top: 1.5rem; padding-top: .9rem; }
+  .foot p { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1>🎓 نظام عرض نتائج الطلاب</h1>
+    <p>قسم هندسة الليزر والإلكترونيات البصرية</p>
+    <p id="stages"></p>
+  </header>
+  <div id="view">
+    <div class="card wait"><span class="spinner"></span>جاري التحميل...</div>
+    <noscript><div class="notice">فعّل JavaScript في المتصفح لعرض النتيجة.</div></noscript>
+  </div>
+  <footer class="foot">
+    <p id="updated"></p>
+    <p>لأي استفسار يرجى مراجعة الشعبة المالية أو إدارة القسم</p>
+  </footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  var LENGTH = 12;
+  var view = document.getElementById('view');
+  var data = null, failed = false, waiting = [];
+
+  // ===================== أدوات =====================
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function number(v) { return String(parseFloat(Number(v).toPrecision(6))); }  // مثل {:g} في بايثون
+  function money(v) { return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  /* الأرقام فقط، فتُحذف المسافات وأي رموز تأتي مع النسخ، وتُحوَّل الأرقام العربية إلى إنجليزية */
+  function cleanCode(text) {
+    var out = '', i, c;
+    text = String(text || '');
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      if (c >= 48 && c <= 57) out += text.charAt(i);
+      else if (c >= 0x660 && c <= 0x669) out += c - 0x660;
+      else if (c >= 0x6F0 && c <= 0x6F9) out += c - 0x6F0;
+      else if (c >= 0xFF10 && c <= 0xFF19) out += c - 0xFF10;
+    }
+    return out;
+  }
+
+  // ===================== البيانات =====================
+  function load() {
+    failed = false;
+    var x = new XMLHttpRequest();
+    x.open('GET', 'data.json?t=' + new Date().getTime(), true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var d = null;
+      if (x.status === 200) { try { d = JSON.parse(x.responseText); } catch (e) { d = null; } }
+      if (d && d.records && d.salt) { data = d; showMeta(); } else { failed = true; }
+      var w = waiting; waiting = [];
+      for (var i = 0; i < w.length; i++) w[i]();
+    };
+    x.send();
+  }
+  function whenLoaded(fn) {
+    if (data) return fn();
+    if (failed) load();
+    waiting.push(fn);
+  }
+  function showMeta() {
+    document.getElementById('stages').textContent = 'المراحل: ' + data.stages.join('، ');
+    document.getElementById('updated').textContent = 'آخر تحديث للبيانات: ' + data.updated;
+  }
+
+  // ===================== فتح السجل، مطابق لما في vault.py =====================
+  function part(a, start, end) {
+    var out = new Uint8Array(end - start);
+    for (var i = start; i < end; i++) out[i - start] = a[i];
+    return out;
+  }
+  function join(a, b) {
+    var out = new Uint8Array(a.length + b.length);
+    out.set(a); out.set(b, a.length);
+    return out;
+  }
+
+  /* SHA-256 ثم HMAC ثم PBKDF2 بدورة واحدة */
+  var K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  function rr(x, n) { return x >>> n | x << (32 - n); }
+  function sha256(m) {
+    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19],
+        size = (m.length + 72 >> 6) << 6, p = new Uint8Array(size), w = new Int32Array(64), out = new Uint8Array(32), i, t, s, t1, t2;
+    p.set(m); p[m.length] = 0x80;
+    for (i = 0; i < 4; i++) p[size - 1 - i] = m.length * 8 >>> (8 * i);
+    for (i = 0; i < size; i += 64) {
+      for (t = 0; t < 16; t++) w[t] = p[i + 4 * t] << 24 | p[i + 4 * t + 1] << 16 | p[i + 4 * t + 2] << 8 | p[i + 4 * t + 3];
+      for (; t < 64; t++) {
+        w[t] = (rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ w[t - 2] >>> 10) + w[t - 7] +
+               (rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ w[t - 15] >>> 3) + w[t - 16];
+      }
+      s = h.slice(0);
+      for (t = 0; t < 64; t++) {
+        t1 = s[7] + (rr(s[4], 6) ^ rr(s[4], 11) ^ rr(s[4], 25)) + (s[4] & s[5] ^ ~s[4] & s[6]) + K[t] + w[t] | 0;
+        t2 = (rr(s[0], 2) ^ rr(s[0], 13) ^ rr(s[0], 22)) + (s[0] & s[1] ^ s[0] & s[2] ^ s[1] & s[2]) | 0;
+        s = [t1 + t2 | 0, s[0], s[1], s[2], s[3] + t1 | 0, s[4], s[5], s[6]];
+      }
+      for (t = 0; t < 8; t++) h[t] = h[t] + s[t] | 0;
+    }
+    for (i = 0; i < 32; i++) out[i] = h[i >> 2] >>> (24 - 8 * (i & 3));
+    return out;
+  }
+  function hmac(key, message) {
+    var inner = new Uint8Array(64), outer = new Uint8Array(64);
+    for (var i = 0; i < 64; i++) { inner[i] = (key[i] || 0) ^ 0x36; outer[i] = (key[i] || 0) ^ 0x5c; }
+    return sha256(join(outer, sha256(join(inner, message))));
+  }
+  function pbkdf2(pass, salt, length) {
+    var out = new Uint8Array(length), block;
+    for (var i = 0; i < length; i++) {
+      if (i % 32 === 0) block = hmac(pass, join(salt, new Uint8Array([0, 0, 0, i / 32 + 1])));
+      out[i] = block[i % 32];
+    }
+    return out;
+  }
+
+  /* الجزء البطيء من scrypt */
+  function salsa(B) {
+    var j0 = B[0], j1 = B[1], j2 = B[2], j3 = B[3], j4 = B[4], j5 = B[5], j6 = B[6], j7 = B[7],
+        j8 = B[8], j9 = B[9], j10 = B[10], j11 = B[11], j12 = B[12], j13 = B[13], j14 = B[14], j15 = B[15],
+        x0 = j0, x1 = j1, x2 = j2, x3 = j3, x4 = j4, x5 = j5, x6 = j6, x7 = j7,
+        x8 = j8, x9 = j9, x10 = j10, x11 = j11, x12 = j12, x13 = j13, x14 = j14, x15 = j15, u, i;
+    for (i = 0; i < 8; i += 2) {
+      u = x0 + x12 | 0; x4 ^= u << 7 | u >>> 25;   u = x4 + x0 | 0; x8 ^= u << 9 | u >>> 23;
+      u = x8 + x4 | 0; x12 ^= u << 13 | u >>> 19;  u = x12 + x8 | 0; x0 ^= u << 18 | u >>> 14;
+      u = x5 + x1 | 0; x9 ^= u << 7 | u >>> 25;    u = x9 + x5 | 0; x13 ^= u << 9 | u >>> 23;
+      u = x13 + x9 | 0; x1 ^= u << 13 | u >>> 19;  u = x1 + x13 | 0; x5 ^= u << 18 | u >>> 14;
+      u = x10 + x6 | 0; x14 ^= u << 7 | u >>> 25;  u = x14 + x10 | 0; x2 ^= u << 9 | u >>> 23;
+      u = x2 + x14 | 0; x6 ^= u << 13 | u >>> 19;  u = x6 + x2 | 0; x10 ^= u << 18 | u >>> 14;
+      u = x15 + x11 | 0; x3 ^= u << 7 | u >>> 25;  u = x3 + x15 | 0; x7 ^= u << 9 | u >>> 23;
+      u = x7 + x3 | 0; x11 ^= u << 13 | u >>> 19;  u = x11 + x7 | 0; x15 ^= u << 18 | u >>> 14;
+      u = x0 + x3 | 0; x1 ^= u << 7 | u >>> 25;    u = x1 + x0 | 0; x2 ^= u << 9 | u >>> 23;
+      u = x2 + x1 | 0; x3 ^= u << 13 | u >>> 19;   u = x3 + x2 | 0; x0 ^= u << 18 | u >>> 14;
+      u = x5 + x4 | 0; x6 ^= u << 7 | u >>> 25;    u = x6 + x5 | 0; x7 ^= u << 9 | u >>> 23;
+      u = x7 + x6 | 0; x4 ^= u << 13 | u >>> 19;   u = x4 + x7 | 0; x5 ^= u << 18 | u >>> 14;
+      u = x10 + x9 | 0; x11 ^= u << 7 | u >>> 25;  u = x11 + x10 | 0; x8 ^= u << 9 | u >>> 23;
+      u = x8 + x11 | 0; x9 ^= u << 13 | u >>> 19;  u = x9 + x8 | 0; x10 ^= u << 18 | u >>> 14;
+      u = x15 + x14 | 0; x12 ^= u << 7 | u >>> 25; u = x12 + x15 | 0; x13 ^= u << 9 | u >>> 23;
+      u = x13 + x12 | 0; x14 ^= u << 13 | u >>> 19; u = x14 + x13 | 0; x15 ^= u << 18 | u >>> 14;
+    }
+    B[0] = x0 + j0; B[1] = x1 + j1; B[2] = x2 + j2; B[3] = x3 + j3; B[4] = x4 + j4; B[5] = x5 + j5;
+    B[6] = x6 + j6; B[7] = x7 + j7; B[8] = x8 + j8; B[9] = x9 + j9; B[10] = x10 + j10; B[11] = x11 + j11;
+    B[12] = x12 + j12; B[13] = x13 + j13; B[14] = x14 + j14; B[15] = x15 + j15;
+  }
+  function blockmix(B, Y, T, r) {
+    var i, k, o, last = (2 * r - 1) * 16;
+    for (k = 0; k < 16; k++) T[k] = B[last + k];
+    for (i = 0; i < 2 * r; i++) {
+      o = i * 16;
+      for (k = 0; k < 16; k++) T[k] ^= B[o + k];
+      salsa(T);
+      o = ((i & 1) * r + (i >> 1)) * 16;
+      for (k = 0; k < 16; k++) Y[o + k] = T[k];
+    }
+  }
+  function toWords(b) {
+    var w = new Uint32Array(b.length / 4);
+    for (var i = 0; i < w.length; i++) w[i] = b[4 * i] | b[4 * i + 1] << 8 | b[4 * i + 2] << 16 | b[4 * i + 3] << 24;
+    return w;
+  }
+  function toBytes(w) {
+    var b = new Uint8Array(w.length * 4);
+    for (var i = 0; i < b.length; i++) b[i] = w[i >> 2] >>> (8 * (i & 3));
+    return b;
+  }
+
+  /* AES-128-CBC، للفتح فقط */
+  var SBOX = new Uint8Array(256), INVERSE = new Uint8Array(256);
+  function twice(a) { return a << 1 ^ (a & 128 ? 0x11b : 0); }
+  function times(a, b) {
+    for (var out = 0; b; b >>= 1, a = twice(a)) if (b & 1) out ^= a;
+    return out;
+  }
+  (function () {
+    var p = 1, q = 1, i;
+    do {
+      p ^= twice(p);
+      q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255;
+      if (q & 128) q ^= 9;
+      SBOX[p] = q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4) ^ 0x63;
+    } while (p !== 1);
+    SBOX[0] = 0x63;
+    for (i = 0; i < 256; i++) INVERSE[SBOX[i]] = i;
+  })();
+  function roundKeys(key) {
+    var w = new Uint8Array(176), rcon = 1, i, k, t;
+    w.set(key);
+    for (i = 16; i < 176; i += 4) {
+      t = [w[i - 4], w[i - 3], w[i - 2], w[i - 1]];
+      if (i % 16 === 0) { t = [SBOX[t[1]] ^ rcon, SBOX[t[2]], SBOX[t[3]], SBOX[t[0]]]; rcon = twice(rcon); }
+      for (k = 0; k < 4; k++) w[i + k] = w[i - 16 + k] ^ t[k];
+    }
+    return w;
+  }
+  function decryptBlock(input, at, w) {
+    var s = new Uint8Array(16), t = new Uint8Array(16), round, r, c;
+    for (c = 0; c < 16; c++) s[c] = input[at + c] ^ w[160 + c];
+    for (round = 9; round >= 0; round--) {
+      for (c = 0; c < 4; c++) {
+        for (r = 0; r < 4; r++) t[4 * c + r] = INVERSE[s[4 * ((c - r + 4) % 4) + r]] ^ w[16 * round + 4 * c + r];
+      }
+      if (round === 0) return t;
+      for (c = 0; c < 16; c += 4) {
+        for (r = 0; r < 4; r++) {
+          s[c + r] = times(t[c + r], 14) ^ times(t[c + (r + 1) % 4], 11) ^ times(t[c + (r + 2) % 4], 13) ^ times(t[c + (r + 3) % 4], 9);
+        }
+      }
+    }
+  }
+
+  /* رمز Fernet: ‏0x80، ثم الوقت (8 بايت)، ثم IV (16)، ثم النص المشفّر، ثم توقيع HMAC (32) */
+  function fernet(token, key) {
+    var bin = atob(token.replace(/-/g, '+').replace(/_/g, '/')), n = bin.length, t = new Uint8Array(n), text = '', i, k, block;
+    for (i = 0; i < n; i++) t[i] = bin.charCodeAt(i);
+    var mac = hmac(part(key, 0, 16), part(t, 0, n - 32)), wrong = t[0] ^ 0x80;
+    for (i = 0; i < 32; i++) wrong |= mac[i] ^ t[n - 32 + i];
+    if (wrong) throw new Error('token');
+    var w = roundKeys(part(key, 16, 32));
+    for (i = 25; i < n - 32; i += 16) {
+      block = decryptBlock(t, i, w);
+      for (k = 0; k < 16; k++) text += String.fromCharCode(block[k] ^ t[i - 16 + k]);  // قبل أول كتلة يأتي IV
+    }
+    return JSON.parse(decodeURIComponent(escape(text.slice(0, -text.charCodeAt(text.length - 1)))));
+  }
+
+  /* ينادي done(خطأ، السجل)، والسجل null إذا كان الكود غير موجود. القيم n=2^15 و r=8 و p=1 كما في vault.py */
+  function openRecord(code, done) {
+    var N = 32768, R = 8, LEN = 32 * R, step = 0, pass, X, Y, T, V;
+    function start() {
+      var salt = new Uint8Array(data.salt.length / 2), i;
+      pass = new Uint8Array(code.length);
+      for (i = 0; i < code.length; i++) pass[i] = code.charCodeAt(i);
+      for (i = 0; i < salt.length; i++) salt[i] = parseInt(data.salt.substr(2 * i, 2), 16);
+      X = toWords(pbkdf2(pass, salt, 4 * LEN));
+      Y = new Uint32Array(LEN); T = new Uint32Array(16); V = new Uint32Array(LEN * N);
+    }
+    function mix() {
+      for (var stop = step + 4096, j, k, s; step < stop; step++) {
+        if (step < N) V.set(X, step * LEN);
+        else { j = (X[LEN - 16] & (N - 1)) * LEN; for (k = 0; k < LEN; k++) X[k] ^= V[j + k]; }
+        blockmix(X, Y, T, R);
+        s = X; X = Y; Y = s;
+      }
+      return step < 2 * N;
+    }
+    function open() {
+      var raw = pbkdf2(pass, toBytes(X), 48), id = '';
+      for (var i = 0; i < 16; i++) id += (raw[i] < 16 ? '0' : '') + raw[i].toString(16);
+      return Object.prototype.hasOwnProperty.call(data.records, id) ? fernet(data.records[id], part(raw, 16, 48)) : null;
+    }
+    (function run() {  // على دفعات كي لا تتجمد الصفحة في الهواتف البطيئة
+      var more, record;
+      try {
+        if (!X) start();
+        more = mix();
+        if (!more) record = open();
+      } catch (error) { return done(error); }
+      if (more) setTimeout(run, 0); else done(null, record);
+    })();
+  }
+  window.openResult = function (code, done) {  // لاختبار الصفحة
+    whenLoaded(function () { openRecord(cleanCode(code), done); });
+  };
+
+  // ===================== أجزاء الصفحة =====================
+  function render(html) { view.innerHTML = html; }
+
+  function showLogin(message, code) {
+    render('<form class="card" id="login" novalidate>' +
+      '<h2>أدخل الكود الخاص بك</h2>' +
+      '<p class="muted">' + LENGTH + ' رقماً في القصاصة التي استلمتها من القسم</p>' +
+      '<input class="code" id="code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off"' +
+      ' autocapitalize="off" spellcheck="false" dir="ltr" placeholder="اكتب الكود أو الصقه هنا" aria-label="الكود">' +
+      '<button class="primary" type="submit">عرض النتيجة</button>' +
+      '</form>' +
+      (message ? '<div class="notice" role="alert">' + message + '</div>' : ''));
+    var input = document.getElementById('code');
+    if (code) input.value = code;
+    input.addEventListener('paste', function () {
+      setTimeout(function () { input.value = cleanCode(input.value); }, 0);
+    });
+    document.getElementById('login').addEventListener('submit', function (event) {
+      event.preventDefault();
+      submit(input.value);
+    });
+  }
+
+  function submit(text) {
+    var code = cleanCode(text);
+    if (!code) return showLogin('اكتب الكود أولاً.');
+    if (code.length !== LENGTH) {
+      return showLogin('الكود يتكوّن من ' + LENGTH + ' رقماً، والذي كتبته ' + code.length + '. أكواد الفصل السابق لم تعد تعمل.', code);
+    }
+    render('<div class="card wait" role="status"><span class="spinner"></span>جاري فتح سجلك...</div>');
+    whenLoaded(function () {
+      if (!data) return showLogin('تعذّر تحميل البيانات. تحقق من اتصال الإنترنت ثم أعد المحاولة.', code);
+      setTimeout(function () {  // كي تظهر رسالة الانتظار قبل بدء الحساب
+        openRecord(code, function (error, student) {
+          if (error) showLogin('تعذّر فتح السجل على هذا الهاتف. أعد المحاولة، أو جرّب متصفحاً آخر.', code);
+          else if (student) showStudent(student);
+          else showLogin('هذا الكود غير موجود. تأكد من الأرقام، أو راجع إدارة القسم.', code);
+        });
+      }, 60);
+    });
+  }
+
+  function score(value, outOf) {
+    if (value === null || value === undefined) return '<span>لم تُدخل</span>';
+    if (typeof value === 'string') return value.charAt(0) === 'غ' ? 'غائب' : esc(value);
+    return number(value) + ' <span>من ' + outOf + '</span>';
+  }
+
+  function subjectCard(s) {
+    var total = '';
+    if (s.work != null && s.mid != null) {
+      var points = (typeof s.work === 'number' ? s.work : 0) + (typeof s.mid === 'number' ? s.mid : 0);
+      total = '<div class="total"><b>' + number(points) + '</b><span>من 50</span></div>';
+    }
+    return '<div class="card"><div class="subject-head"><h3>' + esc(s.name) + '</h3>' + total + '</div>' +
+      '<dl class="parts"><div><dt>التقييم التكويني</dt><dd>' + score(s.work, 40) + '</dd></div>' +
+      '<div><dt>النصفي</dt><dd>' + score(s.mid, 10) + '</dd></div></dl></div>';
+  }
+
+  function results(student) {
+    var html = '', pending = [];
+    for (var i = 0; i < student.subjects.length; i++) {
+      var s = student.subjects[i];
+      if (s.work != null || s.mid != null) html += subjectCard(s);
+      else pending.push('<li>' + esc(s.name) + '</li>');
+    }
+    if (pending.length) {
+      html += '<div class="card pending"><h3>مواد لم تُدخل درجاتها بعد (' + pending.length + ')</h3><ul>' + pending.join('') + '</ul></div>';
+    }
+    return html;
+  }
+
+  function blocked(student) {  // لم يبلغ نسبة التسديد المطلوبة
+    var limit = data.min_percent, total = student.total, paid = student.paid, rows = '', i;
+    var amounts = [['المدفوع', paid], ['القسط الكلي', total], ['المطلوب دفعه لعرض النتيجة', total * limit / 100 - paid]];
+    for (i = 0; i < amounts.length; i++) rows += '<div><dt>' + amounts[i][0] + '</dt><dd>' + money(amounts[i][1]) + ' د.ع</dd></div>';
+    return '<div class="card blocked" role="alert"><h2>⚠️ النتيجة غير متاحة حالياً</h2>' +
+      '<p class="muted">تُعرض النتائج لمن سدد ' + limit + '% من القسط على الأقل، ونسبة تسديدك ' + esc(student.percent) + '.</p>' +
+      '<div class="meter" role="img" aria-label="نسبة التسديد ' + esc(student.percent) + ' والمطلوب ' + limit + '%">' +
+      '<i style="width: ' + Math.min(100, paid / total * 100).toFixed(1) + '%"></i><b style="right: ' + limit + '%"></b></div>' +
+      '<p class="muted">العلامة الداكنة عند ' + limit + '%</p>' +
+      '<dl class="amounts">' + rows + '</dl>' +
+      '<p class="muted">بيانات التسديد لغاية ' + esc(data.payments_date) + '. إذا سددت بعد هذا التاريخ فستظهر نتيجتك ' +
+      'مع التحديث القادم، وإذا وجدت خطأً في المبلغ فراجع الشعبة المالية.</p></div>';
+  }
+
+  function unknown() {  // اسم الطالب غير موجود في ملف الأقساط
+    return '<div class="card blocked" role="alert"><h2>⚠️ النتيجة غير متاحة حالياً</h2>' +
+      '<p class="muted">لا توجد معلومات أقساط باسمك. راجع الشعبة المالية أو إدارة القسم لتحديث بياناتك.</p></div>';
+  }
+
+  function showStudent(student) {
+    var paid = student.status === 'ok' && student.percent != null
+      ? '<p class="paid">✅ نسبة تسديد القسط ' + esc(student.percent) + '</p>' : '';
+    var body = student.status === 'ok' ? results(student) : student.status === 'low' ? blocked(student) : unknown();
+    render('<div class="card"><h2>' + esc(student.name) + '</h2>' +
+      '<p class="muted">' + esc(student.stage) + ' (' + esc(student.study) + ')، ' + esc(student.term) + '</p>' + paid + '</div>' +
+      body + '<button class="secondary" type="button" id="exit">خروج</button>');
+    document.getElementById('exit').onclick = function () { showLogin(); window.scrollTo(0, 0); };
+    window.scrollTo(0, 0);
+  }
+
+  // ===================== البداية =====================
+  load();
+  var linked = '', query = location.search.replace(/^\?/, '').split('&');
+  for (var q = 0; q < query.length; q++) {
+    var pair = query[q].split('=');
+    if (pair[0] === 'c') { try { linked = cleanCode(decodeURIComponent(pair[1] || '')); } catch (e) { linked = cleanCode(pair[1]); } }
+  }
+  if (linked) {
+    if (window.history && history.replaceState) history.replaceState(null, '', location.pathname);  // كي لا يبقى الكود في شريط العنوان
+    submit(linked);
+  } else {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

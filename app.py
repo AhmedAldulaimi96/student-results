@@ -33,6 +33,7 @@ STYLE = """
         direction: ltr; text-align: center; font-size: 1.35rem; font-weight: 700;
         letter-spacing: 0.04em; padding: 0.75rem;
     }
+    [data-testid="stTextInput"] input::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; }
     [data-testid="stFormSubmitButton"] button { min-height: 3rem; }
     [data-testid="stFormSubmitButton"] button p { font-size: 1.1rem; font-weight: 700; }
 
@@ -119,7 +120,7 @@ def show_login():
             <h2>أدخل الكود الخاص بك</h2>
             <p>{CODE_LENGTH} رقماً في القصاصة التي استلمتها من القسم</p>
         </div>""")
-        st.text_input('الكود', key='typed', placeholder='0000 0000 0000', autocomplete='off',
+        st.text_input('الكود', key='typed', placeholder='اكتب الكود أو الصقه هنا', autocomplete='off',
                       label_visibility='collapsed')
         st.form_submit_button('عرض النتيجة', type='primary', width='stretch', on_click=submit)
     # لوحة الأرقام في الهاتف بدل لوحة الحروف (لا يوفرها st.text_input)
