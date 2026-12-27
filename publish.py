@@ -5,6 +5,8 @@
   - أحدث ملف  master*.xlsx              الدرجات، صفحة لكل مرحلة ودراسة
   - أحدث ملف  installment_status*.xlsx  الأقساط كما تُصدَّر من النظام المالي
   - ملف  الاستثناءات.xlsx               من تظهر نتيجته مهما كانت نسبة تسديده
+  - ملف  تقسيم الدرجات.xlsx             المواد التي يرى الطالب تقسيم درجتها
+  - مجلد «ملفات السعي»                  ملف لكل مادة، ومنه يؤخذ التقسيم
   - مجلد «أكواد الطلبة»                  كود كل طالب (تُولَّد أكواد الطلبة الجدد تلقائياً)
 
 ثم يكتب data.json مشفّراً ويرفعه إلى GitHub فيتحدّث الموقع.
@@ -24,12 +26,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from difflib import get_close_matches
 from pathlib import Path
+from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from coursework import read_breakdowns
 from slips import direct_link, make_slips
 from vault import CODE_LENGTH, clean_code, seal
 
@@ -39,12 +43,15 @@ REPO = Path(__file__).resolve().parent
 BASE = REPO.parent
 CODES_DIR = BASE / 'أكواد الطلبة'
 EXCEPTIONS = BASE / 'الاستثناءات.xlsx'
+BREAKDOWN = BASE / 'تقسيم الدرجات.xlsx'
+COURSEWORK = BASE / 'ملفات السعي'
 REPORT = BASE / 'تقرير آخر تحديث.txt'
 
 TERMS = {'ف1': 'الفصل الأول', 'ف2': 'الفصل الثاني'}
 CODE_HEADERS = ['ت', 'اسم الطالب', 'الدراسة', 'الكود', 'الرابط المباشر', 'اسمه في ملف المدفوعات (إن اختلف)',
                 'قصاصة في ملف منفصل (اسم الملف)']
 EXCEPTION_HEADERS = ['اسم الطالب', 'سبب الاستثناء']
+BREAKDOWN_HEADERS = ['المادة']
 
 
 # ===================== الأسماء =====================
@@ -253,56 +260,68 @@ def match_payments(students, payments):
     return loose
 
 
-# ===================== الاستثناءات =====================
-def new_exceptions_file():
+# ===================== ملفات يختار فيها المستخدم من قائمة =====================
+def new_choices_file(title, headers, widths, choices, warning, guide):
+    """ملف جديد عموده الأول قائمة منسدلة، والتعليمات في آخر صف العناوين"""
     wb = Workbook()
     ws = wb.active
-    ws.title = 'الاستثناءات'
-    ws.append(EXCEPTION_HEADERS)
-    dress(ws, (40, 40, 3, 64))
-    # التعليمات في صف العناوين الثابت، فتبقى ظاهرة ولا تُحذف مع سطر طالب
-    ws['D1'] = ('1. اختر اسم الطالب من القائمة، أو اكتبه كما في ملف الدرجات.\n'
-                '2. اختر السبب أو اكتب غيره. السبب لك فقط ولا يظهر في الموقع.\n'
-                '3. احفظ الملف وأغلقه، ثم انقر مرتين على «تحديث الموقع.bat».\n'
-                'لإلغاء الاستثناء امسح اسم الطالب ثم حدّث الموقع.')
-    ws['D1'].alignment = Alignment(horizontal='right', vertical='center', wrap_text=True, readingOrder=2)
-    ws.row_dimensions[1].height = 68
+    ws.title = title
+    ws.append(headers)
+    dress(ws, widths)
+    # صف العناوين ثابت، فتبقى التعليمات ظاهرة ولا تُحذف مع سطر
+    ws.cell(1, len(widths), guide).alignment = Alignment(horizontal='right', vertical='center', wrap_text=True, readingOrder=2)
+    ws.row_dimensions[1].height = 17 * (guide.count('\n') + 1)
 
     # اسم معرّف للقائمة بدل الإشارة إلى صفحتها، لأن openpyxl لا يحفظ القوائم التي تشير إلى صفحة أخرى
-    names = DataValidation(type='list', formula1='students', showErrorMessage=True, errorStyle='warning',
-                           errorTitle='اسم غير معروف', error='هذا الاسم غير موجود في ملف الدرجات.')
+    column = DataValidation(type='list', formula1=choices, showErrorMessage=True, errorStyle='warning',
+                            errorTitle='غير موجود في القائمة', error=warning)
+    column.add('A2:A500')
+    ws.add_data_validation(column)
+    return wb
+
+
+def read_choices(path, new_file, sheet, choices, options):
+    """
+    صفوف ملف يختار فيه المستخدم. يُنشأ الملف إن لم يكن موجوداً،
+    وتتجدد قائمته المنسدلة (الاسم المعرّف choices في الصفحة المخفية sheet) كلما تغيّرت الخيارات.
+    """
+    if path.exists():
+        path.open('r+b').close()  # يفشل إن كان مفتوحاً في Excel، فقد يكون فيه ما لم يُحفظ بعد
+        wb = load_workbook(path)
+    else:
+        wb = new_file()
+
+    if sheet not in wb.sheetnames or [c.value for c in wb[sheet]['A']] != options:
+        if sheet in wb.sheetnames:
+            del wb[sheet]
+        ws = wb.create_sheet(sheet)
+        ws.sheet_state = 'hidden'
+        for option in options:
+            ws.append([option])
+        wb.defined_names[choices] = DefinedName(choices, attr_text=f"'{sheet}'!$A$1:$A${len(options)}")
+        wb.save(path)
+    return wb.worksheets[0].iter_rows(values_only=True)
+
+
+# ===================== الاستثناءات =====================
+def new_exceptions_file():
+    wb = new_choices_file('الاستثناءات', EXCEPTION_HEADERS, (40, 40, 3, 64), 'students',
+                          'هذا الاسم غير موجود في ملف الدرجات.',
+                          '1. اختر اسم الطالب من القائمة، أو اكتبه كما في ملف الدرجات.\n'
+                          '2. اختر السبب أو اكتب غيره. السبب لك فقط ولا يظهر في الموقع.\n'
+                          '3. احفظ الملف وأغلقه، ثم انقر مرتين على «تحديث الموقع.bat».\n'
+                          'لإلغاء الاستثناء امسح اسم الطالب ثم حدّث الموقع.')
     reasons = DataValidation(type='list', formula1='"إعفاء تام من القسط,عرض النتيجة بغض النظر عن القسط"',
                              showErrorMessage=False)
-    names.add('A2:A500')
     reasons.add('B2:B500')
-    ws.add_data_validation(names)
-    ws.add_data_validation(reasons)
+    wb.active.add_data_validation(reasons)
     return wb
 
 
 def read_exceptions(students):
-    """
-    أسطر ملف الاستثناءات: [(الاسم، السبب)]. يُنشأ الملف إن لم يكن موجوداً،
-    وتتجدد فيه القائمة المنسدلة كلما تغيّرت الأسماء في ملف الدرجات.
-    """
-    if EXCEPTIONS.exists():
-        EXCEPTIONS.open('r+b').close()  # يفشل إن كان مفتوحاً في Excel، فقد تكون فيه أسماء لم تُحفظ بعد
-        wb = load_workbook(EXCEPTIONS)
-    else:
-        wb = new_exceptions_file()
-
-    names, listed = sorted((s['name'] for s in students), key=name_key), 'الطلبة'
-    if listed not in wb.sheetnames or [c.value for c in wb[listed]['A']] != names:
-        if listed in wb.sheetnames:
-            del wb[listed]
-        ws = wb.create_sheet(listed)
-        ws.sheet_state = 'hidden'
-        for name in names:
-            ws.append([name])
-        wb.defined_names['students'] = DefinedName('students', attr_text=f"'{listed}'!$A$1:$A${len(names)}")
-        wb.save(EXCEPTIONS)
-
-    rows = wb.worksheets[0].iter_rows(values_only=True)
+    """أسطر ملف الاستثناءات: [(الاسم، السبب)]"""
+    names = sorted((s['name'] for s in students), key=name_key)
+    rows = read_choices(EXCEPTIONS, new_exceptions_file, 'الطلبة', 'students', names)
     name, reason = columns(next(rows), EXCEPTION_HEADERS, EXCEPTIONS.name)
     return [(str(r[name]).strip(), str(r[reason] or 'بلا سبب مكتوب').strip()) for r in rows if str(r[name] or '').strip()]
 
@@ -330,6 +349,113 @@ def apply_exceptions(students, entries):
     return skipped
 
 
+# ===================== تقسيم الدرجات =====================
+def new_breakdown_file():
+    return new_choices_file('تقسيم الدرجات', BREAKDOWN_HEADERS, (56, 3, 64), 'subjects',
+                            'هذه المادة ليس لها ملف Excel فيه التقسيم داخل «ملفات السعي».',
+                            '1. اختر المادة من القائمة، كل مادة في سطر.\n'
+                            '2. احفظ الملف وأغلقه، ثم انقر مرتين على «تحديث الموقع.bat».\n'
+                            'يظهر للطالب سهم تحت درجة المادة يفتح تقسيمها كما في ملف السعي.\n'
+                            'لإخفاء التقسيم امسح اسم المادة ثم حدّث الموقع.\n'
+                            'القائمة تضم كل مادة لها ملف Excel فيه التقسيم داخل «ملفات السعي».')
+
+
+def subject_key(title):
+    """«الرياضيات III» في ملف الدرجات هي «الرياضيات» في ملفات السعي"""
+    return name_key(re.sub(r'\s+[IVX]+\s*$', '', title))
+
+
+def read_coursework(students):
+    """يعيد ({(المرحلة، المادة): صفحات ملفها التي فيها تقسيم}، الملفات التي لم يُقرأ منها تقسيم)"""
+    found, unread = {(s['stage'], x['name']): [] for s in students for x in s['subjects']}, []
+    for stage in dict.fromkeys(stage for stage, _ in found):
+        titles = {subject_key(title): title for of, title in found if of == stage}
+        for path in sorted((COURSEWORK / stage).glob('[!~]*.xlsx')):
+            title, problem = titles.get(subject_key(path.stem)), 'لم تُعرف فيه أعمدة الفقرات'
+            if not title:
+                unread.append(f'{stage} / {path.name}: اسم الملف لا يطابق مادة في ملف الدرجات')
+                continue
+            try:
+                sheets = read_breakdowns(path)
+            except (BadZipFile, KeyError, ValueError):  # لا يوقف ملف تالف تحديث الأقساط
+                sheets, problem = [], 'الملف تالف أو ليس ملف Excel'
+            found[stage, title] += sheets
+            if not sheets:
+                unread.append(f'{stage} / {path.name}: {problem}')
+    return found, unread
+
+
+def match_breakdown(members, title, sheet):
+    """
+    يطابق صفحة من ملف السعي مع طلبة المرحلة. يعيد (من يظهر لهم التقسيم، من لا يظهر لهم، من اختلف اسمهم).
+    لا يظهر التقسيم إلا إذا ساوى مجموعه درجة التكويني ولم تتجاوز فقرة حدها، كي لا يرى الطالب أرقاماً متناقضة.
+    """
+    amount = lambda mark: mark if isinstance(mark, (int, float)) else 0
+    rows = {name_key(name): (name, *row) for name, row in sheet.items()}
+    free = rows.keys() - {name_key(s['name']) for s in members}
+    shown, hidden, renamed = [], [], []
+    for s in members:
+        subject = next((x for x in s['subjects'] if x['name'] == title), None)
+        if subject is None or subject['work'] is None:
+            continue
+        key = name_key(s['name'])
+        if key not in rows:
+            key = next(iter(get_close_matches(key, free, 1, 0.7)), None)
+        if key is None:
+            hidden.append((s['name'], 'اسمه غير موجود في ملف السعي'))
+            continue
+
+        name, parts, marks = rows[key]
+        points, work = sum(map(amount, marks)), amount(subject['work'])
+        above = [f'{label} {mark:g} من {most}' for (label, most), mark in zip(parts, marks) if most and amount(mark) > most]
+        if abs(points - work) >= 1 or above:  # فرق أقل من درجة هو تقريب
+            hidden.append((s['name'], f'اسمه غير موجود في ملف السعي، وأقرب اسم: {name}' if key in free else
+                           '، '.join(above) or f'مجموع الفقرات {points:g}، ودرجة التكويني {work:g}'))
+            continue
+        shown.append((subject, parts, marks))
+        if key in free:
+            free.remove(key)
+            renamed.append((s['name'], name))
+    return shown, hidden, renamed
+
+
+def apply_breakdowns(students):
+    """
+    يضيف التقسيم إلى المواد المختارة في ملف «تقسيم الدرجات». يعيد (الفقرات، ما يُكتب في التقرير).
+    الفقرات تُكتب في data.json مرة واحدة، وفي سجل الطالب رقمها ودرجاته فقط، كي لا يكبر الملف على الهواتف.
+    """
+    coursework, unread = read_coursework(students)
+    options = {f'{stage} - {title}': (stage, title) for (stage, title), sheets in coursework.items() if sheets}
+    rows = read_choices(BREAKDOWN, new_breakdown_file, 'المواد', 'subjects', list(options) or ['لا توجد ملفات سعي'])
+    column, = columns(next(rows), BREAKDOWN_HEADERS, BREAKDOWN.name)
+
+    schemes, chosen, note = [], [], {'shown': [], 'hidden': [], 'renamed': defaultdict(list), 'unknown': [], 'unread': unread}
+    for entry in dict.fromkeys(str(r[column]).strip() for r in rows if str(r[column] or '').strip()):
+        named = lambda label, title: name_key(entry) == name_key(label) or subject_key(entry) == subject_key(title)
+        found = [key for label, key in options.items() if named(label, key[1])]
+        if len(found) == 1:
+            chosen += found
+        else:
+            known = any(named(f'{stage} - {title}', title) for stage, title in coursework)
+            note['unknown'].append(f'{entry}: ' + ('ليس لها ملف Excel فيه التقسيم داخل «ملفات السعي»' if known
+                                                   else 'اختر اسم المادة من القائمة'))
+
+    for stage, title in dict.fromkeys(chosen):
+        members = [s for s in students if s['stage'] == stage]
+        # قد تبقى في الملف صفحات قديمة، فتؤخذ الصفحة التي توافق درجات أكثر الطلبة
+        shown, hidden, renamed = max((match_breakdown(members, title, sheet) for sheet in coursework[stage, title]),
+                                     key=lambda result: len(result[0]))
+        for subject, parts, marks in shown:
+            if parts not in schemes:
+                schemes.append(parts)
+            subject['scheme'], subject['parts'] = schemes.index(parts), marks
+        note['shown'].append(f'{stage} - {title}: {len(shown)} من {len(shown) + len(hidden)} طالباً')
+        note['hidden'] += [f'{name} ({title}): {reason}' for name, reason in hidden]
+        for pair in renamed:
+            note['renamed'][pair].append(title)
+    return schemes, note
+
+
 # ===================== البناء والرفع =====================
 def record_for(s):
     """ما يصل إلى الموقع عن الطالب. درجات المحجوب لا تدخل السجل أصلاً، ولا يدخله ما يدل على الاستثناء."""
@@ -344,7 +470,7 @@ def record_for(s):
     return record | {'status': 'unknown'}
 
 
-def build(students, payments_file):
+def build(students, schemes, payments_file):
     salt = os.urandom(16)
     payloads = [json.dumps(record_for(s), ensure_ascii=False).encode() for s in students]
     width = max(map(len, payloads))  # طول موحّد كي لا يدل حجم السجل على حالة صاحبه
@@ -356,13 +482,14 @@ def build(students, payments_file):
         'payments_date': exported.group().replace('-', '/') if exported else f'{datetime.now():%Y/%m/%d}',
         'updated': f'{datetime.now():%Y/%m/%d %H:%M}',
         'stages': list(dict.fromkeys(s['stage'].removeprefix('المرحلة ') for s in students)),
+        'schemes': schemes,
         'salt': salt.hex(),
         'records': dict(sorted(sealed)),
     }
     (REPO / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding='utf-8')
 
 
-def report(students, new, orphans, loose, skipped, files):
+def report(students, new, orphans, loose, skipped, breakdown, files):
     status = lambda s: record_for(s)['status']
     lines = [f'تقرير تحديث الموقع - {datetime.now():%Y-%m-%d %H:%M}', '',
              *(f'الملف المستخدم: {f.name}' for f in files), '']
@@ -376,6 +503,9 @@ def report(students, new, orphans, loose, skipped, files):
             lines.extend(['', title, *(f'  - {i}' for i in items)])
 
     section('⚠️ أسماء في ملف الاستثناءات لم تُطبَّق، صحّحها ثم أعد التحديث:', skipped)
+    section('⚠️ مواد في ملف تقسيم الدرجات لم تُطبَّق:', breakdown['unknown'])
+    section('⚠️ لا يظهر لهم تقسيم الدرجة لاختلاف في الدرجات، صحّح الملف ثم أعد التحديث:', breakdown['hidden'])
+    section('مواد يظهر تقسيم درجتها:', breakdown['shown'])
     section('مستثنون من شرط القسط (تظهر نتائجهم):',
             [f'{s["name"]} ({s["stage"]}): {s["exception"]}' for s in students if s['exception']])
     section('غير موجودين في ملف الأقساط (لن تظهر نتائجهم):',
@@ -383,6 +513,9 @@ def report(students, new, orphans, loose, skipped, files):
              for s in students if status(s) == 'unknown'])
     section('طوبقوا على الاسم الثلاثي رغم اختلاف ما بعده، للتأكد منهم:',
             [f'{a}  =  {b} ({stage})' for a, b, stage in loose])
+    section('طوبقوا في ملفات السعي رغم اختلاف الاسم، للتأكد منهم:',
+            [f'{a}  =  {b} ({"، ".join(titles)})' for (a, b), titles in breakdown['renamed'].items()])
+    section('ملفات سعي لم يُقرأ منها تقسيم:', breakdown['unread'])
     section('أكواد جديدة وُلّدت في هذا التحديث:',
             [f'{s["name"]} ({s["stage"]})' for s in new] if len(new) < 30 else [f'{len(new)} كود'])
     section('أكواد لا يوجد أصحابها في ملف الدرجات (ربما تغيّر الاسم):',
@@ -407,11 +540,12 @@ def main():
     payments_file = newest('installment_status*.xlsx', key=lambda f: f.name)  # التاريخ في الاسم
     students = read_grades(grades_file)
     exceptions = read_exceptions(students)
+    schemes, breakdown = apply_breakdowns(students)
     new, orphans = assign_codes(students)
     loose = match_payments(students, read_payments(payments_file))
     skipped = apply_exceptions(students, exceptions)
-    build(students, payments_file)
-    report(students, new, orphans, loose, skipped, (grades_file, payments_file))
+    build(students, schemes, payments_file)
+    report(students, new, orphans, loose, skipped, breakdown, (grades_file, payments_file))
 
     if push:
         git('add', 'data.json')

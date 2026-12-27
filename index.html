@@ -66,7 +66,18 @@
   .parts > div:first-child { border-right: 0; padding-right: 0; }
   .parts dt { color: #5a6b82; font-size: .85rem; }
   .parts dd { margin: 0; font-size: 1.1rem; font-weight: 700; }
-  .parts dd span { color: #5a6b82; font-size: .82rem; font-weight: 400; }
+  .parts dd span, .amounts dd span { color: #5a6b82; font-size: .82rem; font-weight: 400; }
+
+  /* تقسيم درجة التكويني، يفتحه الضغط على السهم */
+  .more { margin-top: .8rem; border-top: 1px solid #e6ecf4; }
+  .more summary { display: block; padding: .7rem 0 .1rem; color: #2d5a8e; font-size: .95rem; font-weight: 700;
+                  text-align: center; cursor: pointer; list-style: none; }
+  .more summary::-webkit-details-marker { display: none; }
+  .more summary:focus { outline: none; }
+  .more summary:focus-visible { outline: 2px solid #2d5a8e; border-radius: 6px; }
+  .more summary:after { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: .6rem; vertical-align: .15rem;
+                        border: solid #2d5a8e; border-width: 0 2px 2px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+  .more[open] summary:after { vertical-align: -.1rem; -webkit-transform: rotate(-135deg); transform: rotate(-135deg); }
   .pending ul { margin: .5rem 0 0; padding: 0 1.1rem 0 0; color: #3d4f68; }
   .pending li { margin: .15rem 0; font-size: .98rem; }
 
@@ -410,7 +421,16 @@
   function score(value, outOf) {
     if (value === null || value === undefined) return '<span>لم تُدخل</span>';
     if (typeof value === 'string') return value.charAt(0) === 'غ' ? 'غائب' : esc(value);
-    return number(value) + ' <span>من ' + outOf + '</span>';
+    return number(value) + (outOf ? ' <span>من ' + outOf + '</span>' : '');
+  }
+
+  function breakdown(s) {  // للمواد المختارة في ملف «تقسيم الدرجات» وحدها
+    if (!s.parts) return '';
+    var scheme = data.schemes[s.scheme], rows = '';
+    for (var i = 0; i < scheme.length; i++) {
+      rows += '<div><dt>' + esc(scheme[i][0]) + '</dt><dd>' + (s.parts[i] == null ? '—' : score(s.parts[i], scheme[i][1])) + '</dd></div>';
+    }
+    return '<details class="more"><summary>تقسيم درجة التكويني</summary><dl class="amounts">' + rows + '</dl></details>';
   }
 
   function subjectCard(s) {
@@ -421,7 +441,7 @@
     }
     return '<div class="card"><div class="subject-head"><h3>' + esc(s.name) + '</h3>' + total + '</div>' +
       '<dl class="parts"><div><dt>التقييم التكويني</dt><dd>' + score(s.work, 40) + '</dd></div>' +
-      '<div><dt>النصفي</dt><dd>' + score(s.mid, 10) + '</dd></div></dl></div>';
+      '<div><dt>النصفي</dt><dd>' + score(s.mid, 10) + '</dd></div></dl>' + breakdown(s) + '</div>';
   }
 
   function results(student) {
